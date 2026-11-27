@@ -1160,7 +1160,7 @@ function ConfirmationScreen({
             {thankYouMessage?.trim() || DEFAULT_THANK_YOU_MESSAGE}
           </p>
           <button
-            className="relative overflow-hidden rounded-xl border border-sand text-mocha/50 text-sm py-3 px-8 tracking-wide hover:bg-sand/40 transition-colors"
+            className="relative overflow-hidden rounded-xl bg-ink text-ivory text-sm font-semibold py-3 px-8 tracking-wide shadow-card hover:bg-ink/90 transition-colors animate-attention"
             onClick={onReset}
           >
             <span className="relative z-10">
@@ -1168,7 +1168,7 @@ function ConfirmationScreen({
             </span>
             {autoResetEnabled && (
               <span
-                className="absolute left-0 bottom-0 h-0.5 bg-mocha/20 transition-[width] duration-1000 ease-linear"
+                className="absolute left-0 bottom-0 h-0.5 bg-gold/80 transition-[width] duration-1000 ease-linear"
                 style={{ width: `${progressPct}%` }}
               />
             )}
@@ -1254,7 +1254,7 @@ function ConfirmationScreen({
 
         {/* ── 4. RESET BUTTON ────────────────────────────────────────── */}
         <button
-          className="relative overflow-hidden rounded-xl border border-sand text-mocha/50 text-sm py-3 px-8 tracking-wide hover:bg-sand/40 transition-colors mt-2"
+          className="relative overflow-hidden rounded-xl border border-sand text-mocha/50 text-sm py-3 px-8 tracking-wide hover:bg-sand/40 transition-colors mt-2 animate-attention"
           onClick={onReset}
         >
           <span className="relative z-10">

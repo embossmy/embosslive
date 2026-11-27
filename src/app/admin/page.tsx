@@ -196,6 +196,84 @@ export default function AdminDashboard() {
     return c;
   }, [orders]);
 
+  // Summary counters + stock left. Cancelled orders are excluded everywhere,
+  // matching how the guest page decides when a colour/gift is out of stock.
+  const summary = useMemo(() => {
+    const live = orders.filter((o) => o.status !== "cancelled");
+    const status: Record<string, number> = {};
+    const colourUsed: Record<string, number> = {};
+    const giftUsed: Record<string, number> = {};
+    for (const o of live) {
+      status[o.status] = (status[o.status] ?? 0) + 1;
+      if (o.chosen_gift) giftUsed[o.chosen_gift] = (giftUsed[o.chosen_gift] ?? 0) + 1;
+      if (!o.selected_colour) continue;
+      const name = parseColour(o.selected_colour).name;
+      colourUsed[name] = (colourUsed[name] ?? 0) + 1;
+      if (o.chosen_gift) {
+        const k = `${o.chosen_gift}::${name}`;
+        colourUsed[k] = (colourUsed[k] ?? 0) + 1;
+      }
+    }
+
+    const toRows = (list: string[], prefix: string): StockRow[] =>
+      list.map((c) => {
+        const p = parseColour(c);
+        const used = colourUsed[prefix + p.name] ?? 0;
+        return {
+          name: p.name,
+          hex: p.hex,
+          used,
+          left: p.stock == null ? null : Math.max(0, p.stock - used),
+        };
+      });
+    // Sum of remaining across stocked rows; null when nothing is capped.
+    const sumLeft = (vals: (number | null)[]) =>
+      vals.some((v) => v != null)
+        ? vals.reduce<number>((s, v) => s + (v ?? 0), 0)
+        : null;
+    const minLeft = (a: number | null, b: number | null) =>
+      a != null && b != null ? Math.min(a, b) : a ?? b;
+
+    const groups: StockGroup[] = [];
+    const gifts = template?.gift_choice_enabled
+      ? (template.gift_choices ?? []).filter((g) => g?.name)
+      : [];
+    const sharedGiftLefts: (number | null)[] = [];
+    let total: number | null = null;
+    for (const g of gifts) {
+      const used = giftUsed[g.name] ?? 0;
+      const giftLeft = g.stock == null ? null : Math.max(0, g.stock - used);
+      const own = g.colours?.length ? toRows(g.colours, `${g.name}::`) : [];
+      if (!own.length) sharedGiftLefts.push(giftLeft);
+      groups.push({ title: g.name, used, left: giftLeft, colours: own });
+      if (own.length) {
+        const l = minLeft(giftLeft, sumLeft(own.map((r) => r.left)));
+        if (l != null) total = (total ?? 0) + l;
+      }
+    }
+    // Event-level colours are shared by every gift without its own colours
+    // (or by all orders when gift choice is off).
+    const eventColours = template?.available_colours ?? [];
+    if (eventColours.length && (!gifts.length || sharedGiftLefts.length)) {
+      const rows = toRows(eventColours, "");
+      groups.push({
+        title: gifts.length ? "Shared colours" : null,
+        used: null,
+        left: null,
+        colours: rows,
+      });
+      const giftsCap = sharedGiftLefts.every((v) => v != null)
+        ? sumLeft(sharedGiftLefts)
+        : null;
+      const l = minLeft(giftsCap, sumLeft(rows.map((r) => r.left)));
+      if (l != null) total = (total ?? 0) + l;
+    } else if (sharedGiftLefts.length && sharedGiftLefts.every((v) => v != null)) {
+      total = (total ?? 0) + (sumLeft(sharedGiftLefts) ?? 0);
+    }
+
+    return { total: live.length, status, groups, stockLeft: total };
+  }, [orders, template]);
+
   function flash(msg: string) {
     setToast(msg);
     setTimeout(() => setToast(null), 1800);
@@ -407,6 +485,8 @@ export default function AdminDashboard() {
           </button>
         </div>
       </header>
+
+      <SummaryPanel summary={summary} />
 
       <div className="flex flex-wrap items-center gap-2 mb-4">
         {FILTERS.map((f) => (
@@ -752,6 +832,103 @@ function GiftCell({
         );
       })}
     </div>
+  );
+}
+
+interface StockRow {
+  name: string;
+  hex: string;
+  used: number;
+  left: number | null; // null = unlimited
+}
+
+interface StockGroup {
+  title: string | null;
+  used: number | null;
+  left: number | null;
+  colours: StockRow[];
+}
+
+function SummaryPanel({
+  summary,
+}: {
+  summary: {
+    total: number;
+    status: Record<string, number>;
+    groups: StockGroup[];
+    stockLeft: number | null;
+  };
+}) {
+  const s = summary.status;
+  const tiles = [
+    { label: "Total orders", value: summary.total, tone: "text-ink" },
+    { label: "Not yet processed", value: s.waiting ?? 0, tone: "text-amber-700" },
+    { label: "Ready", value: s.ready ?? 0, tone: "text-emerald-700" },
+    {
+      label: "Stock left",
+      value: summary.stockLeft ?? "∞",
+      tone: summary.stockLeft === 0 ? "text-red-700" : "text-ink",
+    },
+  ];
+  const leftLabel = (left: number | null, used: number) =>
+    left == null ? `${used} ordered` : `${left} left`;
+  const leftTone = (left: number | null) =>
+    left === 0 ? "text-red-700" : left != null && left <= 5 ? "text-amber-700" : "text-mocha";
+
+  return (
+    <section className="mb-5 space-y-3">
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+        {tiles.map((t) => (
+          <div key={t.label} className="card px-4 py-3">
+            <p className="text-[10px] uppercase tracking-[0.12em] text-mocha">{t.label}</p>
+            <p className={`font-serif text-3xl tabular-nums mt-1 ${t.tone}`}>{t.value}</p>
+          </div>
+        ))}
+      </div>
+      <p className="text-xs text-mocha">
+        Engraving {s.engraving ?? 0} · Collected {s.collected ?? 0} · Issue {s.issue ?? 0}
+        <span className="text-mocha/60"> — cancelled orders are excluded</span>
+      </p>
+      {summary.groups.some((g) => g.colours.length || g.left != null) && (
+        <div className="card px-4 py-3 space-y-3">
+          {summary.groups.map((g, i) => (
+            <div key={g.title ?? i}>
+              {g.title && (
+                <p className="text-sm font-semibold text-ink mb-1.5">
+                  {g.title}
+                  {g.used != null && (
+                    <span className={`ml-2 text-xs font-normal ${leftTone(g.left)}`}>
+                      {leftLabel(g.left, g.used)}
+                      {g.left != null && ` · ${g.used} ordered`}
+                    </span>
+                  )}
+                </p>
+              )}
+              {g.colours.length > 0 && (
+                <div className="flex flex-wrap gap-2">
+                  {g.colours.map((c) => (
+                    <span
+                      key={c.name}
+                      className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full border border-sand bg-white"
+                      title={`${c.used} ordered${c.left != null ? `, ${c.left} left` : ""}`}
+                    >
+                      <span
+                        className="w-3 h-3 rounded-full border border-black/10"
+                        style={{ backgroundColor: c.hex }}
+                      />
+                      <span className="text-ink">{c.name}</span>
+                      <span className={`font-semibold tabular-nums ${leftTone(c.left)}`}>
+                        {leftLabel(c.left, c.used)}
+                      </span>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
   );
 }
 
