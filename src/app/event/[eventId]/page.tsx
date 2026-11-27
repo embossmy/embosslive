@@ -12,6 +12,7 @@ import {
   type TextFinish,
 } from "@/lib/supabase";
 import {
+  DEFAULT_THANK_YOU_MESSAGE,
   embossTextStyle,
   finishLabel,
   finishSwatchStyle,
@@ -365,6 +366,7 @@ export default function GuestEventPage() {
       posX: tpl?.start_button_pos_x,
       posY: tpl?.start_button_pos_y,
       font: tpl?.start_button_font,
+      transparent: tpl?.start_button_transparent,
     });
     const introIsVideo = !!introUrl && /\.(mp4|webm|ogg|ogv|mov|m4v)(\?|#|$)/i.test(introUrl);
     return (
@@ -400,6 +402,7 @@ export default function GuestEventPage() {
           <div style={sb.containerStyle}>
             <button
               onClick={() => setStarted(true)}
+              aria-label={sb.text}
               className={sb.fontClass}
               style={{
                 ...sb.buttonStyle,
@@ -651,6 +654,7 @@ export default function GuestEventPage() {
         submitted={submitted}
         qrDataUrl={qrDataUrl}
         thankYouOnly={Boolean(tpl?.hide_qr_after_submit)}
+        thankYouMessage={tpl?.thank_you_message}
         autoResetEnabled={Boolean(tpl?.auto_reset_enabled)}
         autoResetSeconds={Number(tpl?.auto_reset_seconds ?? 30)}
         onReset={() => {
@@ -1106,6 +1110,7 @@ function ConfirmationScreen({
   submitted,
   qrDataUrl,
   thankYouOnly,
+  thankYouMessage,
   autoResetEnabled,
   autoResetSeconds,
   onReset,
@@ -1114,6 +1119,7 @@ function ConfirmationScreen({
   submitted: Order;
   qrDataUrl: string | null;
   thankYouOnly: boolean;
+  thankYouMessage?: string | null;
   autoResetEnabled: boolean;
   autoResetSeconds: number;
   onReset: () => void;
@@ -1150,8 +1156,8 @@ function ConfirmationScreen({
           <h1 className="font-serif text-6xl md:text-7xl font-bold text-ink leading-none mb-4">
             Thank You
           </h1>
-          <p className="text-mocha text-base md:text-lg mb-10 max-w-sm leading-relaxed">
-            We will inform you via WhatsApp when your item is ready to collect.
+          <p className="text-mocha text-base md:text-lg mb-10 max-w-sm leading-relaxed whitespace-pre-line">
+            {thankYouMessage?.trim() || DEFAULT_THANK_YOU_MESSAGE}
           </p>
           <button
             className="relative overflow-hidden rounded-xl border border-sand text-mocha/50 text-sm py-3 px-8 tracking-wide hover:bg-sand/40 transition-colors"

@@ -308,6 +308,9 @@ export function nameTransform(
   return `translate(-50%, -50%) rotateX(${ty}deg) rotateY(${tx}deg) rotate(${r}deg)`;
 }
 
+export const DEFAULT_THANK_YOU_MESSAGE =
+  "We will inform you via WhatsApp when your item is ready to collect.";
+
 // Start-button style for the welcome screen, computed from per-event config.
 export interface StartButtonStyle {
   text: string;
@@ -328,6 +331,7 @@ export function startButtonStyle(opts: {
   posX?: number | null;
   posY?: number | null;
   font?: string | null; // font option string, e.g. "Modern" or "Signature:Dancing Script*i"
+  transparent?: boolean | null; // invisible hit area over artwork that includes its own button
 }): StartButtonStyle & { fontClass: string } {
   const text = (opts.text ?? "Start").trim() || "Start";
   const bg = opts.bg ?? "#3B2A1A";
@@ -382,6 +386,9 @@ export function startButtonStyle(opts: {
       cursor: "pointer",
       ...(fontInline?.fontFamily ? { fontFamily: fontInline.fontFamily } : {}),
       ...(fontInline?.fontStyle ? { fontStyle: fontInline.fontStyle } : {}),
+      ...(opts.transparent
+        ? { backgroundColor: "transparent", color: "transparent", boxShadow: "none" }
+        : {}),
     },
   };
 }

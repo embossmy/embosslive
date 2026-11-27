@@ -10,6 +10,7 @@ import {
   type TextFinish,
 } from "@/lib/supabase";
 import {
+  DEFAULT_THANK_YOU_MESSAGE,
   encodeColour,
   encodeFont,
   finishLabel,
@@ -56,6 +57,9 @@ interface FormState {
   start_button_pos_x: number;
   start_button_pos_y: number;
   start_button_font: string;
+  start_button_transparent: boolean;
+  hide_qr_after_submit: boolean;
+  thank_you_message: string;
   minutes_per_order: number;
   auto_reset_enabled: boolean;
   auto_reset_seconds: number;
@@ -115,6 +119,9 @@ const empty: FormState = {
   start_button_pos_x: 50,
   start_button_pos_y: 85,
   start_button_font: "",
+  start_button_transparent: false,
+  hide_qr_after_submit: false,
+  thank_you_message: "",
   minutes_per_order: 5,
   auto_reset_enabled: false,
   auto_reset_seconds: 30,
@@ -304,6 +311,9 @@ export default function EventsAdminPage() {
       start_button_pos_x: Number(t?.start_button_pos_x ?? 50),
       start_button_pos_y: Number(t?.start_button_pos_y ?? 85),
       start_button_font: t?.start_button_font ?? "",
+      start_button_transparent: Boolean(t?.start_button_transparent ?? false),
+      hide_qr_after_submit: Boolean(t?.hide_qr_after_submit ?? false),
+      thank_you_message: t?.thank_you_message ?? "",
       minutes_per_order: Number(t?.minutes_per_order ?? 5),
       auto_reset_enabled: Boolean(t?.auto_reset_enabled ?? false),
       auto_reset_seconds: Number(t?.auto_reset_seconds ?? 30),
@@ -399,6 +409,9 @@ export default function EventsAdminPage() {
         start_button_pos_x: form.start_button_pos_x,
         start_button_pos_y: form.start_button_pos_y,
         start_button_font: form.start_button_font || null,
+        start_button_transparent: form.start_button_transparent,
+        hide_qr_after_submit: form.hide_qr_after_submit,
+        thank_you_message: form.thank_you_message.trim() || null,
         minutes_per_order: form.minutes_per_order,
         auto_reset_enabled: form.auto_reset_enabled,
         auto_reset_seconds: form.auto_reset_seconds,
@@ -1308,6 +1321,39 @@ export default function EventsAdminPage() {
                     start automatically so the next guest can use the kiosk.
                   </p>
                 </Field>
+                <Field label="Hide QR code after submit" full>
+                  <label className="flex items-start gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      className="mt-0.5"
+                      checked={form.hide_qr_after_submit}
+                      onChange={(e) =>
+                        setForm({ ...form, hide_qr_after_submit: e.target.checked })
+                      }
+                    />
+                    <span>
+                      Show a simple thank-you confirmation instead of the QR code
+                      once the guest submits their order.
+                    </span>
+                  </label>
+                </Field>
+                {form.hide_qr_after_submit && (
+                  <Field label="Thank-you message" full>
+                    <textarea
+                      className="input"
+                      rows={2}
+                      placeholder={DEFAULT_THANK_YOU_MESSAGE}
+                      value={form.thank_you_message}
+                      onChange={(e) =>
+                        setForm({ ...form, thank_you_message: e.target.value })
+                      }
+                    />
+                    <p className="text-xs text-mocha mt-1">
+                      Shown under &ldquo;Thank You&rdquo; after the guest submits. Leave
+                      blank to use the default message.
+                    </p>
+                  </Field>
+                )}
               </div>
             </Section>
 
@@ -2811,7 +2857,13 @@ function StartButtonEditor({
     posX: form.start_button_pos_x,
     posY: form.start_button_pos_y,
     font: form.start_button_font,
+    transparent: form.start_button_transparent,
   });
+  // Transparent buttons are invisible on the guest screen; outline the hit
+  // area in the preview so it can still be positioned over the artwork.
+  const previewOutline: React.CSSProperties = form.start_button_transparent
+    ? { outline: "2px dashed #D4AF37", outlineOffset: 0, backgroundColor: "rgba(212,175,55,0.15)" }
+    : {};
 
   const drag = useDragPercent({
     x: form.start_button_pos_x,
@@ -2914,6 +2966,7 @@ function StartButtonEditor({
             className={sb.fontClass}
             style={{
               ...sb.buttonStyle,
+              ...previewOutline,
               cursor: drag.ghost ? "grabbing" : "grab",
               opacity: drag.ghost ? 0.35 : 1,
               touchAction: "none",
@@ -2932,6 +2985,7 @@ function StartButtonEditor({
               className={sb.fontClass}
               style={{
                 ...sb.buttonStyle,
+                ...previewOutline,
                 opacity: 0.7,
                 pointerEvents: "none",
               }}
@@ -2946,6 +3000,22 @@ function StartButtonEditor({
         Click or drag the button. Use arrow keys to nudge (
         <strong>Shift</strong> for larger steps).
       </p>
+
+      <label className="flex items-start gap-2 text-sm">
+        <input
+          type="checkbox"
+          className="mt-0.5"
+          checked={form.start_button_transparent}
+          onChange={(e) =>
+            setForm({ ...form, start_button_transparent: e.target.checked })
+          }
+        />
+        <span>
+          Transparent button — invisible tap area for welcome artwork that already
+          includes a start button. Position and size it over the artwork's button
+          (shown with a dashed outline here only).
+        </span>
+      </label>
 
       {/* Text + colors */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -3087,6 +3157,7 @@ function StartButtonEditor({
               start_button_pos_x: 50,
               start_button_pos_y: 85,
               start_button_font: "",
+              start_button_transparent: false,
             }))
           }
         >

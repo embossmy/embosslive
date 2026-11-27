@@ -88,6 +88,7 @@ export interface EventTemplate {
   start_button_pos_x: number | null;
   start_button_pos_y: number | null;
   start_button_font: string | null;
+  start_button_transparent: boolean | null;
   minutes_per_order: number | null;
   auto_reset_enabled: boolean | null;
   auto_reset_seconds: number | null;
@@ -107,6 +108,7 @@ export interface EventTemplate {
   name_letters_only: boolean | null;
   guest_id_required: boolean | null;
   hide_qr_after_submit: boolean | null;
+  thank_you_message: string | null;
   // Guest-selectable engraving text colour / finish (optional)
   text_finishes: TextFinish[] | null;
   finish_swatch_bg: string | null;
