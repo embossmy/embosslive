@@ -17,6 +17,7 @@ import {
   finishLabel,
   formatTime,
   parseColour,
+  sanitizeName,
 } from "@/lib/utils";
 import GoogleFontsLoader from "@/components/GoogleFontsLoader";
 
@@ -50,6 +51,7 @@ const STATUS_BADGE: Record<OrderStatus, string> = {
 type ColKey =
   | "queue"
   | "guest"
+  | "guest_len"
   | "guest_id"
   | "chosen_gift"
   | "font"
@@ -60,7 +62,7 @@ type ColKey =
   | "created"
   | "notes";
 
-const SELECT_COLS: ColKey[] = ["chosen_gift", "font", "colour", "finish", "status", "gift_drop", "created"];
+const SELECT_COLS: ColKey[] = ["guest_len", "chosen_gift", "font", "colour", "finish", "status", "gift_drop", "created"];
 
 export default function AdminDashboard() {
   const [events, setEvents] = useState<EmbossEvent[]>([]);
@@ -180,6 +182,8 @@ export default function AdminDashboard() {
   const colValue: Record<ColKey, (o: Order) => string> = {
     queue: (o) => o.queue_number,
     guest: (o) => `${o.guest_name} ${o.guest_name2 ?? ""}`,
+    // Same count as the guest page's max-length rule (spaces included).
+    guest_len: (o) => String(sanitizeName(o.guest_name).length),
     guest_id: (o) => o.guest_id ?? "",
     chosen_gift: (o) => o.chosen_gift ?? "",
     font: (o) => (o.selected_font ? fontDisplayName(o.selected_font) : ""),
@@ -248,7 +252,9 @@ export default function AdminDashboard() {
         const v = colValue[k](o);
         if (v) set.add(v);
       }
-      out[k] = Array.from(set).sort();
+      out[k] = Array.from(set).sort(
+        k === "guest_len" ? (a, b) => Number(a) - Number(b) : undefined
+      );
     }
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -637,6 +643,15 @@ export default function AdminDashboard() {
                     options={c.select ? colOptions[c.key] : undefined}
                     optionLabel={c.optionLabel}
                     onChange={(v) => setColFilter(c.key, v)}
+                    extra={
+                      c.key === "guest" ? (
+                        <LengthFilter
+                          value={colFilters.guest_len}
+                          options={colOptions.guest_len}
+                          onChange={(v) => setColFilter("guest_len", v)}
+                        />
+                      ) : undefined
+                    }
                   />
                 ))
               ) : (
@@ -665,7 +680,16 @@ export default function AdminDashboard() {
                 <ColText value={colFilters.queue} onChange={(v) => setColFilter("queue", v)} />
               </th>
               <th className="px-2 py-2">
-                <ColText value={colFilters.guest} onChange={(v) => setColFilter("guest", v)} />
+                <div className="flex gap-1">
+                  <ColText value={colFilters.guest} onChange={(v) => setColFilter("guest", v)} />
+                  <ColSelect
+                    value={colFilters.guest_len}
+                    options={colOptions.guest_len}
+                    label={lengthLabel}
+                    allLabel="Any length"
+                    onChange={(v) => setColFilter("guest_len", v)}
+                  />
+                </div>
               </th>
               {template?.guest_id_required && (
                 <th className="px-2 py-2">
@@ -1048,11 +1072,13 @@ function ColSelect({
   options,
   onChange,
   label = (v) => v,
+  allLabel = "All",
 }: {
   value?: string;
   options: string[];
   onChange: (v: string) => void;
   label?: (v: string) => string;
+  allLabel?: string;
 }) {
   return (
     <select
@@ -1060,13 +1086,53 @@ function ColSelect({
       value={value ?? ""}
       onChange={(e) => onChange(e.target.value)}
     >
-      <option value="">All</option>
+      <option value="">{allLabel}</option>
       {options.map((o) => (
         <option key={o} value={o}>
           {label(o)}
         </option>
       ))}
     </select>
+  );
+}
+
+const lengthLabel = (v: string) => `${v} character${v === "1" ? "" : "s"}`;
+
+// Compact name-length dropdown shown beside the Guest header.
+function LengthFilter({
+  value,
+  options,
+  onChange,
+}: {
+  value?: string;
+  options: string[];
+  onChange: (v: string) => void;
+}) {
+  return (
+    <span
+      className={`relative inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 normal-case tracking-normal font-normal border ${
+        value ? "border-gold bg-gold/15 text-ink" : "border-sand text-mocha"
+      }`}
+      title="Filter by number of characters in the name"
+    >
+      {value ? lengthLabel(value) : "# chars"}
+      <svg className="w-2.5 h-2.5" fill="none" viewBox="0 0 12 12" stroke="currentColor" strokeWidth={2}>
+        <path strokeLinecap="round" strokeLinejoin="round" d="M2 4l4 4 4-4" />
+      </svg>
+      <select
+        className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+        value={value ?? ""}
+        onChange={(e) => onChange(e.target.value)}
+        aria-label="Filter by name length"
+      >
+        <option value="">Any length</option>
+        {options.map((o) => (
+          <option key={o} value={o}>
+            {lengthLabel(o)}
+          </option>
+        ))}
+      </select>
+    </span>
   );
 }
 
@@ -1080,6 +1146,7 @@ function HeaderFilter({
   options,
   optionLabel = (v) => v,
   onChange,
+  extra,
 }: {
   label: string;
   title?: string;
@@ -1087,6 +1154,7 @@ function HeaderFilter({
   options?: string[];
   optionLabel?: (v: string) => string;
   onChange: (v: string) => void;
+  extra?: React.ReactNode;
 }) {
   const [editing, setEditing] = useState(false);
   const active = !!value;
@@ -1130,6 +1198,7 @@ function HeaderFilter({
 
   return (
     <th className="px-4 py-3 font-semibold" title={title}>
+      <div className="flex items-center gap-2">
       {editing || active ? (
         <input
           autoFocus={editing}
@@ -1154,6 +1223,8 @@ function HeaderFilter({
           {labelEl}
         </button>
       )}
+      {extra}
+      </div>
     </th>
   );
 }
