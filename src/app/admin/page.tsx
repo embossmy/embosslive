@@ -47,6 +47,21 @@ const STATUS_BADGE: Record<OrderStatus, string> = {
   cancelled: "bg-stone-100 text-stone-400 border border-stone-200",
 };
 
+type ColKey =
+  | "queue"
+  | "guest"
+  | "guest_id"
+  | "chosen_gift"
+  | "font"
+  | "colour"
+  | "finish"
+  | "status"
+  | "gift_drop"
+  | "created"
+  | "notes";
+
+const SELECT_COLS: ColKey[] = ["chosen_gift", "font", "colour", "finish", "status", "gift_drop", "created"];
+
 export default function AdminDashboard() {
   const [events, setEvents] = useState<EmbossEvent[]>([]);
   const [eventId, setEventId] = useState<string>("");
@@ -158,10 +173,97 @@ export default function AdminDashboard() {
     };
   }, [eventId]);
 
+  const finishName = (v: string) =>
+    template?.text_finishes?.find((f) => f.value === v)?.label?.trim() || finishLabel(v);
+  // Value each column is filtered on (dropdown columns match exactly,
+  // text columns match "contains").
+  const colValue: Record<ColKey, (o: Order) => string> = {
+    queue: (o) => o.queue_number,
+    guest: (o) => `${o.guest_name} ${o.guest_name2 ?? ""}`,
+    guest_id: (o) => o.guest_id ?? "",
+    chosen_gift: (o) => o.chosen_gift ?? "",
+    font: (o) => (o.selected_font ? fontDisplayName(o.selected_font) : ""),
+    colour: (o) => (o.selected_colour ? parseColour(o.selected_colour).name : ""),
+    finish: (o) => (o.text_finish ? finishName(o.text_finish) : ""),
+    status: (o) => o.status,
+    gift_drop: (o) => (o.gift_received ? "received" : "pending"),
+    created: (o) => (o.created_at ? `${String(new Date(o.created_at).getHours()).padStart(2, "0")}:00` : ""),
+    notes: (o) => o.notes ?? "",
+  };
+  const [colFilters, setColFilters] = useState<Partial<Record<ColKey, string>>>({});
+  const setColFilter = (k: ColKey, v: string) => setColFilters((f) => ({ ...f, [k]: v }));
+  const hasColFilters = Object.values(colFilters).some(Boolean);
+  const hasFinishes = (template?.text_finishes?.length ?? 0) > 0;
+  // Temporary toggle to compare filter layouts.
+  const [filterStyle, setFilterStyle] = useState<"row" | "header">("header");
+  const columns: {
+    key: ColKey;
+    label: string;
+    title?: string;
+    select?: boolean;
+    optionLabel?: (v: string) => string;
+  }[] = [
+    { key: "queue", label: "Queue" },
+    { key: "guest", label: "Guest" },
+    ...(template?.guest_id_required ? [{ key: "guest_id" as const, label: "Guest ID" }] : []),
+    ...(template?.gift_choice_enabled
+      ? [{ key: "chosen_gift" as const, label: "Chosen gift", select: true }]
+      : []),
+    { key: "font", label: "Font", select: true },
+    { key: "colour", label: "Colour", select: true },
+    ...(hasFinishes ? [{ key: "finish" as const, label: "Finish", select: true }] : []),
+    {
+      key: "status",
+      label: "Status",
+      select: true,
+      optionLabel: (v: string) => STATUS_LABEL[v as OrderStatus] ?? v,
+    },
+    ...(template?.gift_required
+      ? [
+          {
+            key: "gift_drop" as const,
+            label: "Gift",
+            title: "Door gift dropoff",
+            select: true,
+            optionLabel: (v: string) => (v === "received" ? "Received" : "Pending"),
+          },
+        ]
+      : []),
+    {
+      key: "created",
+      label: "Created",
+      select: true,
+      optionLabel: (v: string) => `${v}–${v.slice(0, 2)}:59`,
+    },
+    { key: "notes", label: "Notes" },
+  ];
+  // Reset column filters when switching events.
+  useEffect(() => setColFilters({}), [eventId]);
+
+  const colOptions = useMemo(() => {
+    const out = {} as Record<ColKey, string[]>;
+    for (const k of SELECT_COLS) {
+      const set = new Set<string>();
+      for (const o of orders) {
+        const v = colValue[k](o);
+        if (v) set.add(v);
+      }
+      out[k] = Array.from(set).sort();
+    }
+    return out;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [orders, template]);
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return orders.filter((o) => {
       if (filter !== "all" && o.status !== filter) return false;
+      for (const [k, v] of Object.entries(colFilters) as [ColKey, string][]) {
+        if (!v) continue;
+        const val = colValue[k](o);
+        if (SELECT_COLS.includes(k) ? val !== v : !val.toLowerCase().includes(v.trim().toLowerCase()))
+          return false;
+      }
       if (!q) return true;
       return (
         o.guest_name.toLowerCase().includes(q) ||
@@ -169,7 +271,8 @@ export default function AdminDashboard() {
         o.queue_number.toLowerCase().includes(q)
       );
     });
-  }, [orders, filter, search]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [orders, filter, search, colFilters, template]);
 
   // Active queue = waiting + engraving. Wait-time estimate = depth * minutes_per_order.
   const waitEstimate = useMemo(() => {
@@ -182,7 +285,6 @@ export default function AdminDashboard() {
     return { minutes, active };
   }, [orders, template]);
 
-  const hasFinishes = (template?.text_finishes?.length ?? 0) > 0;
 
   const orderFonts = useMemo(() => {
     const set = new Set<string>();
@@ -501,8 +603,20 @@ export default function AdminDashboard() {
             }`}>{counts[f.key] ?? 0}</span>
           </button>
         ))}
+        <div className="ml-auto flex items-center gap-1 text-xs text-mocha">
+          <span>Filter style:</span>
+          {(["header", "row"] as const).map((s) => (
+            <button
+              key={s}
+              className={`chip !py-1 !px-2.5 !text-xs ${filterStyle === s ? "chip-active" : ""}`}
+              onClick={() => setFilterStyle(s)}
+            >
+              {s === "header" ? "In header" : "Separate row"}
+            </button>
+          ))}
+        </div>
         <input
-          className="input !py-2 !text-sm max-w-[200px] ml-auto"
+          className="input !py-2 !text-sm max-w-[200px]"
           placeholder="Search name or #"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
@@ -513,25 +627,105 @@ export default function AdminDashboard() {
         <table className="w-full text-sm">
           <thead className="bg-ivory sticky top-0 z-10">
             <tr className="text-left text-mocha uppercase text-[10px] tracking-[0.07em] border-b border-sand/60">
-              <th className="px-4 py-3 font-semibold">Queue</th>
-              <th className="px-4 py-3 font-semibold">Guest</th>
+              {filterStyle === "header" ? (
+                columns.map((c) => (
+                  <HeaderFilter
+                    key={c.key}
+                    label={c.label}
+                    title={c.title}
+                    value={colFilters[c.key]}
+                    options={c.select ? colOptions[c.key] : undefined}
+                    optionLabel={c.optionLabel}
+                    onChange={(v) => setColFilter(c.key, v)}
+                  />
+                ))
+              ) : (
+                columns.map((c) => (
+                  <th key={c.key} className="px-4 py-3 font-semibold" title={c.title}>
+                    {c.label}
+                  </th>
+                ))
+              )}
+              <th className="px-4 py-3 text-right font-semibold">
+                {filterStyle === "header" && hasColFilters ? (
+                  <button
+                    className="normal-case tracking-normal text-xs text-gold hover:underline"
+                    onClick={() => setColFilters({})}
+                  >
+                    Clear filters
+                  </button>
+                ) : (
+                  "Actions"
+                )}
+              </th>
+            </tr>
+            {filterStyle === "row" && (
+            <tr className="border-b border-sand/60 normal-case">
+              <th className="px-2 py-2">
+                <ColText value={colFilters.queue} onChange={(v) => setColFilter("queue", v)} />
+              </th>
+              <th className="px-2 py-2">
+                <ColText value={colFilters.guest} onChange={(v) => setColFilter("guest", v)} />
+              </th>
               {template?.guest_id_required && (
-                <th className="px-4 py-3 font-semibold">Guest ID</th>
+                <th className="px-2 py-2">
+                  <ColText value={colFilters.guest_id} onChange={(v) => setColFilter("guest_id", v)} />
+                </th>
               )}
               {template?.gift_choice_enabled && (
-                <th className="px-4 py-3 font-semibold">Chosen gift</th>
+                <th className="px-2 py-2">
+                  <ColSelect value={colFilters.chosen_gift} options={colOptions.chosen_gift} onChange={(v) => setColFilter("chosen_gift", v)} />
+                </th>
               )}
-              <th className="px-4 py-3 font-semibold">Font</th>
-              <th className="px-4 py-3 font-semibold">Colour</th>
-              {hasFinishes && <th className="px-4 py-3 font-semibold">Finish</th>}
-              <th className="px-4 py-3 font-semibold">Status</th>
+              <th className="px-2 py-2">
+                <ColSelect value={colFilters.font} options={colOptions.font} onChange={(v) => setColFilter("font", v)} />
+              </th>
+              <th className="px-2 py-2">
+                <ColSelect value={colFilters.colour} options={colOptions.colour} onChange={(v) => setColFilter("colour", v)} />
+              </th>
+              {hasFinishes && (
+                <th className="px-2 py-2">
+                  <ColSelect value={colFilters.finish} options={colOptions.finish} onChange={(v) => setColFilter("finish", v)} />
+                </th>
+              )}
+              <th className="px-2 py-2">
+                <ColSelect
+                  value={colFilters.status}
+                  options={colOptions.status}
+                  label={(v) => STATUS_LABEL[v as OrderStatus] ?? v}
+                  onChange={(v) => setColFilter("status", v)}
+                />
+              </th>
               {template?.gift_required && (
-                <th className="px-4 py-3 font-semibold" title="Door gift dropoff">Gift</th>
+                <th className="px-2 py-2">
+                  <ColSelect
+                    value={colFilters.gift_drop}
+                    options={colOptions.gift_drop}
+                    label={(v) => (v === "received" ? "Received" : "Pending")}
+                    onChange={(v) => setColFilter("gift_drop", v)}
+                  />
+                </th>
               )}
-              <th className="px-4 py-3 font-semibold">Created</th>
-              <th className="px-4 py-3 font-semibold">Notes</th>
-              <th className="px-4 py-3 text-right font-semibold">Actions</th>
+              <th className="px-2 py-2">
+                <ColSelect
+                  value={colFilters.created}
+                  options={colOptions.created}
+                  label={(v) => `${v}–${v.slice(0, 2)}:59`}
+                  onChange={(v) => setColFilter("created", v)}
+                />
+              </th>
+              <th className="px-2 py-2">
+                <ColText value={colFilters.notes} onChange={(v) => setColFilter("notes", v)} />
+              </th>
+              <th className="px-2 py-2 text-right">
+                {hasColFilters && (
+                  <button className="btn-ghost !py-1 !px-2 !text-xs" onClick={() => setColFilters({})}>
+                    Clear filters
+                  </button>
+                )}
+              </th>
             </tr>
+            )}
           </thead>
           <tbody>
             {filtered.length === 0 && (
@@ -832,6 +1026,135 @@ function GiftCell({
         );
       })}
     </div>
+  );
+}
+
+const colFilterClass =
+  "w-full min-w-[5rem] rounded-md border bg-white px-2 py-1 text-xs font-normal text-ink focus:outline-none focus:border-gold";
+
+function ColText({ value, onChange }: { value?: string; onChange: (v: string) => void }) {
+  return (
+    <input
+      className={`${colFilterClass} ${value ? "border-gold" : "border-sand"}`}
+      placeholder="Filter…"
+      value={value ?? ""}
+      onChange={(e) => onChange(e.target.value)}
+    />
+  );
+}
+
+function ColSelect({
+  value,
+  options,
+  onChange,
+  label = (v) => v,
+}: {
+  value?: string;
+  options: string[];
+  onChange: (v: string) => void;
+  label?: (v: string) => string;
+}) {
+  return (
+    <select
+      className={`${colFilterClass} ${value ? "border-gold" : "border-sand"}`}
+      value={value ?? ""}
+      onChange={(e) => onChange(e.target.value)}
+    >
+      <option value="">All</option>
+      {options.map((o) => (
+        <option key={o} value={o}>
+          {label(o)}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+// Column header that doubles as its filter. Dropdown columns overlay an
+// invisible native <select> on the label (opens the OS picker on iPad);
+// text columns turn into an input when tapped.
+function HeaderFilter({
+  label,
+  title,
+  value,
+  options,
+  optionLabel = (v) => v,
+  onChange,
+}: {
+  label: string;
+  title?: string;
+  value?: string;
+  options?: string[];
+  optionLabel?: (v: string) => string;
+  onChange: (v: string) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const active = !!value;
+  const chevron = (
+    <svg className="w-2.5 h-2.5 shrink-0" fill="none" viewBox="0 0 12 12" stroke="currentColor" strokeWidth={2}>
+      <path strokeLinecap="round" strokeLinejoin="round" d="M2 4l4 4 4-4" />
+    </svg>
+  );
+  const labelEl = (
+    <span className={`inline-flex items-center gap-1 ${active ? "text-gold" : ""}`}>
+      {label}
+      {active && (
+        <span className="normal-case tracking-normal font-normal text-ink bg-gold/15 rounded px-1.5 py-0.5 max-w-[8rem] truncate">
+          {options ? optionLabel(value!) : value}
+        </span>
+      )}
+      {chevron}
+    </span>
+  );
+
+  if (options) {
+    return (
+      <th className="px-4 py-3 font-semibold relative" title={title}>
+        {labelEl}
+        <select
+          className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+          value={value ?? ""}
+          onChange={(e) => onChange(e.target.value)}
+          aria-label={`Filter ${label}`}
+        >
+          <option value="">All</option>
+          {options.map((o) => (
+            <option key={o} value={o}>
+              {optionLabel(o)}
+            </option>
+          ))}
+        </select>
+      </th>
+    );
+  }
+
+  return (
+    <th className="px-4 py-3 font-semibold" title={title}>
+      {editing || active ? (
+        <input
+          autoFocus={editing}
+          className="w-full min-w-[5rem] rounded-md border border-gold bg-white px-2 py-0.5 text-xs font-normal normal-case tracking-normal text-ink focus:outline-none"
+          placeholder={label}
+          value={value ?? ""}
+          onChange={(e) => onChange(e.target.value)}
+          onBlur={() => setEditing(false)}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              onChange("");
+              setEditing(false);
+            }
+          }}
+        />
+      ) : (
+        <button
+          type="button"
+          className="uppercase tracking-[0.07em] font-semibold"
+          onClick={() => setEditing(true)}
+        >
+          {labelEl}
+        </button>
+      )}
+    </th>
   );
 }
 
