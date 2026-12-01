@@ -21,10 +21,14 @@ import {
 } from "@/lib/utils";
 import GoogleFontsLoader from "@/components/GoogleFontsLoader";
 
-const FILTERS: ({ key: "all" } | { key: OrderStatus })[] = [
+// "To Do" groups everything still to be finished before ready.
+const BEFORE_READY: OrderStatus[] = ["waiting", "engraving"];
+
+const FILTERS: ({ key: "all" } | { key: "before_ready" } | { key: OrderStatus })[] = [
   { key: "all" },
   { key: "waiting" },
   { key: "engraving" },
+  { key: "before_ready" },
   { key: "ready" },
   { key: "collected" },
   { key: "issue" },
@@ -34,6 +38,7 @@ const FILTER_LABEL: Record<string, string> = {
   all: "All",
   waiting: "Waiting",
   engraving: "Engraving",
+  before_ready: "To Do",
   ready: "Ready",
   collected: "Collected",
   issue: "Issue",
@@ -63,6 +68,27 @@ type ColKey =
   | "notes";
 
 const SELECT_COLS: ColKey[] = ["guest_len", "chosen_gift", "font", "colour", "finish", "status", "gift_drop", "created"];
+
+type SortKey =
+  | "newest"
+  | "oldest"
+  | "len_asc"
+  | "len_desc"
+  | "name_asc"
+  | "name_desc"
+  | "queue_asc"
+  | "queue_desc";
+
+const SORT_OPTIONS: { key: SortKey; label: string }[] = [
+  { key: "newest", label: "Newest first" },
+  { key: "oldest", label: "Oldest first" },
+  { key: "len_asc", label: "Name length: lowest → highest" },
+  { key: "len_desc", label: "Name length: highest → lowest" },
+  { key: "name_asc", label: "Guest name: A → Z" },
+  { key: "name_desc", label: "Guest name: Z → A" },
+  { key: "queue_asc", label: "Queue: low → high" },
+  { key: "queue_desc", label: "Queue: high → low" },
+];
 
 export default function AdminDashboard() {
   const [events, setEvents] = useState<EmbossEvent[]>([]);
@@ -260,10 +286,14 @@ export default function AdminDashboard() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [orders, template]);
 
+  const [sortBy, setSortBy] = useState<SortKey>("newest");
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return orders.filter((o) => {
-      if (filter !== "all" && o.status !== filter) return false;
+    const list = orders.filter((o) => {
+      if (filter === "before_ready") {
+        if (!BEFORE_READY.includes(o.status)) return false;
+      } else if (filter !== "all" && o.status !== filter) return false;
       for (const [k, v] of Object.entries(colFilters) as [ColKey, string][]) {
         if (!v) continue;
         const val = colValue[k](o);
@@ -277,8 +307,23 @@ export default function AdminDashboard() {
         o.queue_number.toLowerCase().includes(q)
       );
     });
+    // Orders arrive newest-first; ties fall back to that order (stable sort).
+    const len = (o: Order) => sanitizeName(o.guest_name).length;
+    const time = (o: Order) => new Date(o.created_at).getTime();
+    const cmp: Record<SortKey, ((a: Order, b: Order) => number) | null> = {
+      newest: null,
+      oldest: (a, b) => time(a) - time(b),
+      len_asc: (a, b) => len(a) - len(b),
+      len_desc: (a, b) => len(b) - len(a),
+      name_asc: (a, b) => a.guest_name.localeCompare(b.guest_name),
+      name_desc: (a, b) => b.guest_name.localeCompare(a.guest_name),
+      queue_asc: (a, b) => a.queue_number.localeCompare(b.queue_number, undefined, { numeric: true }),
+      queue_desc: (a, b) => b.queue_number.localeCompare(a.queue_number, undefined, { numeric: true }),
+    };
+    const c = cmp[sortBy];
+    return c ? [...list].sort(c) : list;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [orders, filter, search, colFilters, template]);
+  }, [orders, filter, search, colFilters, template, sortBy]);
 
   // Active queue = waiting + engraving. Wait-time estimate = depth * minutes_per_order.
   const waitEstimate = useMemo(() => {
@@ -301,6 +346,7 @@ export default function AdminDashboard() {
   const counts = useMemo(() => {
     const c: Record<string, number> = { all: orders.length };
     for (const o of orders) c[o.status] = (c[o.status] ?? 0) + 1;
+    c.before_ready = BEFORE_READY.reduce((s, k) => s + (c[k] ?? 0), 0);
     return c;
   }, [orders]);
 
@@ -621,6 +667,20 @@ export default function AdminDashboard() {
             </button>
           ))}
         </div>
+        <label className="flex items-center gap-1.5 text-xs text-mocha">
+          <span>Sort by:</span>
+          <select
+            className={`input !py-1.5 !text-xs !w-auto ${sortBy !== "newest" ? "!border-gold" : ""}`}
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value as SortKey)}
+          >
+            {SORT_OPTIONS.map((s) => (
+              <option key={s.key} value={s.key}>
+                {s.label}
+              </option>
+            ))}
+          </select>
+        </label>
         <input
           className="input !py-2 !text-sm max-w-[200px]"
           placeholder="Search name or #"
