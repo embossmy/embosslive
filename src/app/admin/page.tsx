@@ -460,6 +460,29 @@ export default function AdminDashboard() {
     await logActivity(o, action, newStatus);
   }
 
+  // Undo Start / Ready / Collected / Issue / Cancel: back to a fresh
+  // "waiting" order with no progress timestamps. The activity log keeps a
+  // "reset" entry for the audit trail.
+  async function resetOrder(o: Order) {
+    if (!confirm(`Reset "${o.guest_name}" (${o.queue_number}) back to Waiting? This clears its start/ready/collected progress.`))
+      return;
+    const { error } = await supabase
+      .from("orders")
+      .update({
+        status: "waiting",
+        engraving_started_at: null,
+        ready_at: null,
+        collected_at: null,
+      })
+      .eq("id", o.id);
+    if (error) {
+      flash(`Error: ${error.message}`);
+      return;
+    }
+    await logActivity(o, "reset_to_waiting", "waiting");
+    flash(`“${o.guest_name}” reset to Waiting`);
+  }
+
   async function markGiftReceived(o: Order) {
     // For single-item / no-list orders, just flip the overall flag and
     // mark every selected item (if any) as received.
@@ -930,6 +953,15 @@ export default function AdminDashboard() {
                         >
                           Copy Name
                         </button>
+                        {o.status !== "waiting" && (
+                          <button
+                            className="btn btn-xs btn-secondary"
+                            onClick={() => resetOrder(o)}
+                            title="Undo Start/Ready/Collected — back to Waiting"
+                          >
+                            ↺ Reset to Waiting
+                          </button>
+                        )}
                         <button
                           className="btn btn-xs bg-amber-50 text-amber-700 border border-amber-200 hover:bg-amber-100"
                           onClick={() => updateStatus(o, "issue", "mark_issue")}
